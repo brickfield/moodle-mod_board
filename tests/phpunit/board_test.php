@@ -29,6 +29,150 @@ use mod_board\local\note;
  * @covers     \mod_board\board
  */
 final class board_test extends \advanced_testcase {
+    /**
+     * Only valid CSS hex colours are accepted as a board background colour.
+     *
+     * @dataProvider background_colour_provider
+     * @param string|null $colour The stored colour.
+     * @param string|null $expected The expected result.
+     */
+    public function test_get_background_colour(?string $colour, ?string $expected): void {
+        $this->assertSame($expected, board::get_background_colour($colour));
+    }
+
+    /**
+     * Data provider for test_get_background_colour.
+     *
+     * @return array
+     */
+    public static function background_colour_provider(): array {
+        return [
+            '3 digits' => ['#abc', '#abc'],
+            'no hash' => ['abc', '#abc'],
+            '4 digits' => ['#abcd', '#abcd'],
+            '6 digits upper case' => ['#AABBCC', '#AABBCC'],
+            '8 digits' => ['#aabbccdd', '#aabbccdd'],
+            'surrounding spaces' => [' #fff ', '#fff'],
+            'attribute breakout' => ['"id=x', null],
+            'colour name' => ['red', null],
+            'too short' => ['#ab', null],
+            '5 digits' => ['#abcde', null],
+            'not hex' => ['#gggggg', null],
+            'css injection' => ['#fff;x:y', null],
+            'empty' => ['', null],
+            'null' => [null, null],
+        ];
+    }
+
+    /**
+     * Resolve the export filters as the current user, with a requested group.
+     *
+     * @param \stdClass $board
+     * @param int $group The requested 'group' parameter.
+     * @param int $ownerid The requested owner id.
+     * @return int[] The group id and owner id.
+     */
+    private function resolve_export(\stdClass $board, int $group, int $ownerid = 0): array {
+        global $SESSION;
+
+        // Start each call from a clean active group, as a fresh session would.
+        unset($SESSION->activegroup);
+        $_GET['group'] = $group;
+        try {
+            return board::resolve_export_filters($board, $ownerid);
+        } finally {
+            unset($_GET['group']);
+        }
+    }
+
+    /**
+     * Assert that the current user may not export with the given filters.
+     *
+     * @param \stdClass $board
+     * @param int $group The requested 'group' parameter.
+     * @param int $ownerid The requested owner id.
+     */
+    private function assert_export_refused(\stdClass $board, int $group, int $ownerid = 0): void {
+        try {
+            $this->resolve_export($board, $group, $ownerid);
+            $this->fail('Exception expected');
+        } catch (\core\exception\moodle_exception $ex) {
+            $this->assertSame('nopermissions', $ex->errorcode);
+        }
+    }
+
+    public function test_resolve_export_filters_separate_groups(): void {
+        $this->resetAfterTest();
+
+        $course = $this->getDataGenerator()->create_course();
+        $board = $this->getDataGenerator()->create_module('board', [
+            'course' => $course->id,
+            'groupmode' => SEPARATEGROUPS,
+        ]);
+        $groupa = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $groupb = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'teacher');
+        $editingteacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $ungroupedteacher = $this->getDataGenerator()->create_and_enrol($course, 'teacher');
+        $studenta = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $studentb = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $this->getDataGenerator()->create_group_member(['groupid' => $groupa->id, 'userid' => $teacher->id]);
+        $this->getDataGenerator()->create_group_member(['groupid' => $groupa->id, 'userid' => $studenta->id]);
+        $this->getDataGenerator()->create_group_member(['groupid' => $groupb->id, 'userid' => $studentb->id]);
+
+        // The non-editing teacher has manageboard but not accessallgroups, so only sees their own group.
+        $context = board::context_for_board($board);
+        $this->setUser($teacher);
+        $this->assertTrue(has_capability('mod/board:manageboard', $context));
+        $this->assertFalse(has_capability('moodle/site:accessallgroups', $context));
+        $this->assertSame([(int)$groupa->id, 0], $this->resolve_export($board, $groupa->id));
+        $this->assertSame([(int)$groupa->id, 0], $this->resolve_export($board, $groupb->id));
+        $this->assertSame([(int)$groupa->id, 0], $this->resolve_export($board, 0));
+        $this->assertSame([(int)$groupa->id, (int)$studenta->id], $this->resolve_export($board, 0, $studenta->id));
+        $this->assert_export_refused($board, 0, $studentb->id);
+
+        // A restricted teacher in no group would otherwise get all groups.
+        $this->setUser($ungroupedteacher);
+        $this->assert_export_refused($board, 0);
+        $this->assert_export_refused($board, $groupb->id);
+
+        // Users with accessallgroups can pick any group, or all of them.
+        $this->setUser($editingteacher);
+        $this->assertSame([0, 0], $this->resolve_export($board, 0));
+        $this->assertSame([(int)$groupb->id, 0], $this->resolve_export($board, $groupb->id));
+        $this->assertSame([0, (int)$studentb->id], $this->resolve_export($board, 0, $studentb->id));
+    }
+
+    public function test_resolve_export_filters_visible_and_no_groups(): void {
+        $this->resetAfterTest();
+
+        $course = $this->getDataGenerator()->create_course();
+        $visibleboard = $this->getDataGenerator()->create_module('board', [
+            'course' => $course->id,
+            'groupmode' => VISIBLEGROUPS,
+        ]);
+        $nogroupsboard = $this->getDataGenerator()->create_module('board', [
+            'course' => $course->id,
+            'groupmode' => NOGROUPS,
+        ]);
+        $groupa = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $groupb = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'teacher');
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $this->getDataGenerator()->create_group_member(['groupid' => $groupa->id, 'userid' => $teacher->id]);
+        $this->setUser($teacher);
+
+        // Visible groups lets everyone see every group.
+        $this->assertSame([0, 0], $this->resolve_export($visibleboard, 0));
+        $this->assertSame([(int)$groupb->id, 0], $this->resolve_export($visibleboard, $groupb->id));
+        $this->assertSame([0, (int)$student->id], $this->resolve_export($visibleboard, 0, $student->id));
+
+        // Without groups, any group parameter is ignored.
+        $this->assertSame([0, 0], $this->resolve_export($nogroupsboard, $groupb->id));
+        $this->assertSame([0, (int)$student->id], $this->resolve_export($nogroupsboard, 0, $student->id));
+    }
+
     public function test_coursemodule_for_board(): void {
         $this->resetAfterTest();
 

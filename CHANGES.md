@@ -2,6 +2,22 @@
 
 _NOTE - This release will work on Moodle 4.5, 5.1, 5.2, & 5.3_
 
+##### 1.405.10 (Build 2025070725)
+
+Improvements:
+
+* Added column event tracking.
+* Added template CRUD event tracking.
+
+Bug fixes:
+
+* Fixed Privacy API issues.
+* Fixed board deletion history.
+* Fixed board reset data retention choice.
+* Fixed some permission conditions.
+* Added group check to export.
+* Fixed link sanity checking.
+
 ##### 1.405.09 (Build 2025070724)
 
 Improvements:

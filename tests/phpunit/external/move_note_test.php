@@ -18,6 +18,7 @@ namespace mod_board\phpunit\external;
 
 use mod_board\external\move_note;
 use mod_board\board;
+use mod_board\local\column;
 
 /**
  * Test external method for moving of notes.
@@ -41,6 +42,7 @@ final class move_note_test extends \advanced_testcase {
             'name' => 'Board 1',
             'course' => $course->id,
             'singleusermode' => board::SINGLEUSER_DISABLED,
+            'userscanedit' => 1,
         ]);
 
         $teacher0 = $this->getDataGenerator()->create_user();
@@ -120,6 +122,70 @@ final class move_note_test extends \advanced_testcase {
     }
 
     /**
+     * Notes cannot be moved into, out of, or within a locked column, by students or teachers.
+     */
+    public function test_execute_locked_column(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+
+        /** @var \mod_board_generator $generator */
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_board');
+
+        $course = $this->getDataGenerator()->create_course([]);
+        $board = $this->getDataGenerator()->create_module('board', [
+            'course' => $course->id,
+            'singleusermode' => board::SINGLEUSER_DISABLED,
+            'userscanedit' => 1,
+        ]);
+
+        $teacher = $this->getDataGenerator()->create_user();
+        $student = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($teacher->id, $course->id, 'editingteacher');
+        $this->getDataGenerator()->enrol_user($student->id, $course->id, 'student');
+
+        $columns = array_values($DB->get_records('board_columns', ['boardid' => $board->id], 'id ASC'));
+        $open = $columns[0];
+        $locked = $columns[1];
+
+        $note1 = $generator->create_note(['columnid' => $open->id, 'userid' => $student->id]);
+        $note2 = $generator->create_note(['columnid' => $locked->id, 'userid' => $student->id]);
+        $note3 = $generator->create_note(['columnid' => $locked->id, 'userid' => $student->id]);
+        column::lock($locked->id, true);
+
+        foreach ([$student, $teacher] as $user) {
+            $this->setUser($user);
+
+            // Into a locked column.
+            $result = move_note::execute($note1->id, $locked->id, 0);
+            $result = move_note::clean_returnvalue(move_note::execute_returns(), $result);
+            $this->assertFalse($result['status']);
+            $this->assertEquals($open->id, $DB->get_field('board_notes', 'columnid', ['id' => $note1->id]));
+
+            // Out of a locked column.
+            $result = move_note::execute($note2->id, $open->id, 0);
+            $result = move_note::clean_returnvalue(move_note::execute_returns(), $result);
+            $this->assertFalse($result['status']);
+            $this->assertEquals($locked->id, $DB->get_field('board_notes', 'columnid', ['id' => $note2->id]));
+
+            // Reordering within a locked column.
+            $sortorder = $DB->get_field('board_notes', 'sortorder', ['id' => $note3->id]);
+            $result = move_note::execute($note3->id, $locked->id, $sortorder ? 0 : 1);
+            $result = move_note::clean_returnvalue(move_note::execute_returns(), $result);
+            $this->assertFalse($result['status']);
+            $this->assertEquals($sortorder, $DB->get_field('board_notes', 'sortorder', ['id' => $note3->id]));
+        }
+
+        // Moves work again once the column is unlocked.
+        column::lock($locked->id, false);
+        $this->setUser($student);
+        $result = move_note::execute($note1->id, $locked->id, 0);
+        $result = move_note::clean_returnvalue(move_note::execute_returns(), $result);
+        $this->assertTrue($result['status']);
+        $this->assertEquals($locked->id, $DB->get_field('board_notes', 'columnid', ['id' => $note1->id]));
+    }
+
+    /**
      * Students must not be able to move notes in groups they cannot access, even with userscanedit enabled.
      *
      * @dataProvider group_mode_provider
@@ -174,8 +240,18 @@ final class move_note_test extends \advanced_testcase {
         }
         $this->assertEquals($columns[0]->id, $DB->get_field('board_notes', 'columnid', ['id' => $note->id]));
 
-        // Another member of the same group may still move it because userscanedit is enabled.
+        // Another member of the same group may not move it, as userscanedit only covers a user's own notes.
         $this->setUser($student3);
+        try {
+            move_note::execute($note->id, $columns[1]->id, 0);
+            $this->fail('Exception expected');
+        } catch (\core\exception\moodle_exception $ex) {
+            $this->assertInstanceOf(\core\exception\required_capability_exception::class, $ex);
+        }
+        $this->assertEquals($columns[0]->id, $DB->get_field('board_notes', 'columnid', ['id' => $note->id]));
+
+        // The owner may move it.
+        $this->setUser($student1);
         $result = move_note::execute($note->id, $columns[1]->id, 0);
         $result = move_note::clean_returnvalue(move_note::execute_returns(), $result);
         $this->assertTrue($result['status']);
@@ -216,6 +292,7 @@ final class move_note_test extends \advanced_testcase {
             'course' => $course->id,
             'singleusermode' => board::SINGLEUSER_DISABLED,
             'postby' => time() - 60,
+            'userscanedit' => 1,
         ]);
 
         $teacher0 = $this->getDataGenerator()->create_user();
@@ -300,6 +377,84 @@ final class move_note_test extends \advanced_testcase {
         $result = move_note::clean_returnvalue(move_note::execute_returns(), $result);
         $this->assertTrue($result['status']);
         $this->assertEquals($columns[0]->id, $DB->get_field('board_notes', 'columnid', ['id' => $note->id]));
+    }
+
+    /**
+     * Students may only move their own notes, and only when userscanedit is enabled and they can post.
+     */
+    public function test_execute_userscanedit(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+
+        /** @var \mod_board_generator $generator */
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_board');
+
+        $course = $this->getDataGenerator()->create_course([]);
+        $teacher0 = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $student1 = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $student2 = $this->getDataGenerator()->create_and_enrol($course, 'student');
+
+        foreach ([0, 1] as $userscanedit) {
+            $board = $this->getDataGenerator()->create_module('board', [
+                'course' => $course->id,
+                'singleusermode' => board::SINGLEUSER_DISABLED,
+                'userscanedit' => $userscanedit,
+            ]);
+            $columns = array_values($DB->get_records('board_columns', ['boardid' => $board->id], 'id ASC'));
+            $note1 = $generator->create_note(['columnid' => $columns[0]->id, 'userid' => $student1->id]);
+            $note2 = $generator->create_note(['columnid' => $columns[0]->id, 'userid' => $student2->id]);
+
+            // Another student's note can never be moved, whatever the setting.
+            $this->setUser($student1);
+            $this->assert_move_refused($note2, $columns[1]);
+
+            // Their own note can only be moved when the setting is on.
+            if ($userscanedit) {
+                $result = move_note::execute($note1->id, $columns[1]->id, 0);
+                $this->assertTrue($result['status']);
+                $this->assertEquals($columns[1]->id, $DB->get_field('board_notes', 'columnid', ['id' => $note1->id]));
+            } else {
+                $this->assert_move_refused($note1, $columns[1]);
+            }
+
+            // Teachers can move any note, whatever the setting.
+            $this->setUser($teacher0);
+            $result = move_note::execute($note2->id, $columns[2]->id, 0);
+            $this->assertTrue($result['status']);
+            $this->assertEquals($columns[2]->id, $DB->get_field('board_notes', 'columnid', ['id' => $note2->id]));
+        }
+
+        // A student who can no longer post cannot move their own note, even with the setting on.
+        $board = $this->getDataGenerator()->create_module('board', [
+            'course' => $course->id,
+            'singleusermode' => board::SINGLEUSER_DISABLED,
+            'userscanedit' => 1,
+        ]);
+        $columns = array_values($DB->get_records('board_columns', ['boardid' => $board->id], 'id ASC'));
+        $note = $generator->create_note(['columnid' => $columns[0]->id, 'userid' => $student1->id]);
+        $studentrole = $DB->get_field('role', 'id', ['shortname' => 'student']);
+        assign_capability('mod/board:post', CAP_PROHIBIT, $studentrole, \context_course::instance($course->id)->id);
+        $this->setUser($student1);
+        $this->assert_move_refused($note, $columns[1]);
+    }
+
+    /**
+     * Assert that the current user cannot move a note, and that it stays where it was.
+     *
+     * @param \stdClass $note The note record.
+     * @param \stdClass $column The column to try moving it to.
+     */
+    private function assert_move_refused(\stdClass $note, \stdClass $column): void {
+        global $DB;
+
+        try {
+            move_note::execute($note->id, $column->id, 0);
+            $this->fail('Exception expected');
+        } catch (\core\exception\moodle_exception $ex) {
+            $this->assertInstanceOf(\core\exception\required_capability_exception::class, $ex);
+        }
+        $this->assertEquals($note->columnid, $DB->get_field('board_notes', 'columnid', ['id' => $note->id]));
     }
 
     /**

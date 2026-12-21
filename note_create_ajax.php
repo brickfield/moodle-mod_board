@@ -23,6 +23,7 @@
  */
 
 use mod_board\board;
+use mod_board\local\column;
 use mod_board\local\note;
 use mod_board\local\form\note_edit;
 
@@ -73,6 +74,8 @@ if ($board->singleusermode != board::SINGLEUSER_DISABLED) {
 if (board::board_readonly($board, $groupid)) {
     throw new \core\exception\invalid_parameter_exception('board is read only');
 }
+
+column::require_unlocked($column);
 
 if ($board->singleusermode == board::SINGLEUSER_DISABLED) {
     if ($ownerid && $ownerid != $USER->id) {

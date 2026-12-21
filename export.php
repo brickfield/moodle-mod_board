@@ -31,7 +31,10 @@ $ownerid = optional_param('ownerid', 0, PARAM_INT); // The ID of the board owner
 $includedeleted = optional_param('includedeleted', 0, PARAM_INT); // Whether to include deleted comments.
 $download = optional_param('download', '', PARAM_ALPHA);
 $tabletype = optional_param('tabletype', 'board', PARAM_ALPHA);
-$group = optional_param('group', 0, PARAM_INT);
+
+if (!in_array($tabletype, ['board', 'notes', 'comments'])) {
+    throw new \core\exception\invalid_parameter_exception('Invalid table type');
+}
 
 if (!$cm = get_coursemodule_from_id('board', $id)) {
     throw new \moodle_exception('invalidcoursemodule');
@@ -42,6 +45,9 @@ $course = $DB->get_record('course', ['id' => $cm->course], '*', MUST_EXIST);
 require_login($course, true, $cm);
 $context = context_module::instance($cm->id);
 require_capability('mod/board:manageboard', $context);
+
+// The group comes from the 'group' parameter, limited to the groups this user may access.
+[$group, $ownerid] = board::resolve_export_filters($board, $ownerid);
 
 $classname = 'mod_board\\tables\\' . $tabletype . '_table';
 

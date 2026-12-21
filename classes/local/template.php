@@ -31,9 +31,10 @@ final class template {
      * Create template.
      *
      * @param stdClass $data
+     * @param bool $imported True if the template was imported from a file.
      * @return stdClass template record
      */
-    public static function create(stdClass $data): stdClass {
+    public static function create(stdClass $data, bool $imported = false): stdClass {
         global $DB;
 
         $syscontext = \context_system::instance();
@@ -82,8 +83,11 @@ final class template {
         ];
 
         $id = $DB->insert_record('board_templates', $record);
+        $template = $DB->get_record('board_templates', ['id' => $id], '*', MUST_EXIST);
 
-        return $DB->get_record('board_templates', ['id' => $id], '*', MUST_EXIST);
+        \mod_board\event\template_created::create_from_template($template, ['imported' => (int)$imported])->trigger();
+
+        return $template;
     }
 
     /**
@@ -146,8 +150,11 @@ final class template {
         $record->jsonsettings = json_encode($settings);
 
         $DB->update_record('board_templates', $record);
+        $template = $DB->get_record('board_templates', ['id' => $oldrecrod->id], '*', MUST_EXIST);
 
-        return $DB->get_record('board_templates', ['id' => $oldrecrod->id], '*', MUST_EXIST);
+        \mod_board\event\template_updated::create_from_template($template)->trigger();
+
+        return $template;
     }
 
     /**
@@ -164,6 +171,8 @@ final class template {
         }
 
         $DB->delete_records('board_templates', ['id' => $record->id]);
+
+        \mod_board\event\template_deleted::create_from_template($record)->trigger();
     }
 
     /**

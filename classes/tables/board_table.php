@@ -193,6 +193,15 @@ final class board_table extends flexible_table {
         $this->finish_output();
     }
 
+    #[\Override]
+    public function finish_output($closeexportclassdoc = true) {
+        // Core only writes the headers with the first row, so write them here for an empty download.
+        if ($this->is_downloading() && !$this->started_output) {
+            $this->start_output();
+        }
+        parent::finish_output($closeexportclassdoc);
+    }
+
     /**
      * Generate html code for the passed row.
      *

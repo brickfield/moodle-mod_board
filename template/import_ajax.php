@@ -67,7 +67,7 @@ if ($form1->get_data()) {
     $form = $form1;
 } else if ($data = $form2->get_data()) {
     // Final step - create the template.
-    template::create($data);
+    template::create($data, true);
     $form2::ajax_form_submitted($returnurl);
 } else if ($form2->is_submitted()) {
     // Template validation errors.

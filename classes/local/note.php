@@ -678,7 +678,7 @@ final class note {
             self::delete_general_file($noteid, $context);
             self::delete_image_file($noteid, $context);
 
-            if ($attachment['url']) {
+            if (self::is_safe_link_url($attachment['url'])) {
                 $update = [
                     'type' => $attachment['type'],
                     'info' => $attachment['info'],
@@ -834,6 +834,26 @@ final class note {
     }
 
     /**
+     * Is the URL safe to use as a link href?
+     *
+     * Only absolute http and https URLs are accepted, which blocks
+     * javascript:, data: and other schemes that could run script.
+     *
+     * @param string|null $url
+     * @return bool
+     */
+    public static function is_safe_link_url(?string $url): bool {
+        if ($url === null || trim($url) === '') {
+            return false;
+        }
+        if (clean_param($url, PARAM_URL) !== $url) {
+            return false;
+        }
+        $scheme = strtolower((string)parse_url($url, PHP_URL_SCHEME));
+        return in_array($scheme, ['http', 'https'], true);
+    }
+
+    /**
      * Similar to s(), but the entities are encoded only once.
      *
      * This is necessary because historically data was s()ed before saving
@@ -978,7 +998,7 @@ final class note {
                 $note->info = $note->url;
             }
         } else if ($note->type == board::MEDIATYPE_URL) {
-            if (empty($note->url)) {
+            if (!self::is_safe_link_url($note->url)) {
                 $note->type = (string)board::MEDIATYPE_NONE;
                 $note->url = null;
                 $note->info = null;

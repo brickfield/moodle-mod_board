@@ -52,16 +52,93 @@ function board_supports($feature) {
 }
 
 /**
+ * Add the board section to the course reset form.
+ *
+ * @param MoodleQuickForm $mform The course reset form.
+ */
+function board_reset_course_form_definition(&$mform): void {
+    $mform->addElement('header', 'boardheader', get_string('modulenameplural', 'board'));
+    $mform->addElement('advcheckbox', 'reset_board_all', get_string('resetboardall', 'board'));
+}
+
+/**
+ * Default values for the board section of the course reset form.
+ *
+ * @param stdClass $course The course being reset.
+ * @return array The default form values.
+ */
+function board_reset_course_form_defaults($course): array {
+    return ['reset_board_all' => 1];
+}
+
+/**
  * This function is used by the reset_course_userdata function in moodlelib.
- * @param array $data the data submitted from the reset course.
+ * @param stdClass $data the data submitted from the reset course.
  * @return array status array
  */
 function board_reset_userdata($data) {
+    global $DB;
 
-    // Any changes to the list of dates that needs to be rolled should be same during course restore and course reset.
-    // See MDL-9367.
+    $componentstr = get_string('modulenameplural', 'board');
+    $status = [];
 
-    return [];
+    if (!empty($data->reset_board_all)) {
+        $boards = $DB->get_records('board', ['course' => $data->courseid], '', 'id');
+        foreach ($boards as $board) {
+            board_reset_board_content($board->id);
+        }
+        $status[] = [
+            'component' => $componentstr,
+            'item' => get_string('resetboardall', 'board'),
+            'error' => false,
+        ];
+    }
+
+    if (!empty($data->timeshift)) {
+        // Any changes to the list of dates that needs to be rolled should be same during course restore and course reset.
+        // See MDL-9367.
+        shift_course_mod_dates('board', ['postby'], $data->timeshift, $data->courseid);
+        $status[] = [
+            'component' => $componentstr,
+            'item' => get_string('date'),
+            'error' => false,
+        ];
+    }
+
+    return $status;
+}
+
+/**
+ * Delete all user content from a board, keeping its columns and settings.
+ *
+ * Removes notes, their ratings, comments and attached files, and the board history.
+ *
+ * @param int $boardid The board id.
+ */
+function board_reset_board_content(int $boardid): void {
+    global $DB;
+
+    $board = board::get_board($boardid, MUST_EXIST);
+    $context = board::context_for_board($board);
+
+    $notessql = "SELECT n.id
+                   FROM {board_notes} n
+                   JOIN {board_columns} c ON c.id = n.columnid
+                  WHERE c.boardid = :boardid";
+    $params = ['boardid' => $board->id];
+
+    $DB->delete_records_select('board_note_ratings', "noteid IN ($notessql)", $params);
+    $DB->delete_records_select('board_comments', "noteid IN ($notessql)", $params);
+    $DB->delete_records_select(
+        'board_notes',
+        'columnid IN (SELECT id FROM {board_columns} WHERE boardid = :boardid)',
+        $params
+    );
+    $DB->delete_records('board_history', ['boardid' => $board->id]);
+
+    $fs = get_file_storage();
+    $fs->delete_area_files($context->id, 'mod_board', 'images');
+    $fs->delete_area_files($context->id, 'mod_board', 'files');
 }
 
 /**
@@ -115,6 +192,18 @@ function board_add_instance($data, $mform = null) {
     $columnheading = get_string('default_column_heading', 'mod_board');
     $columns = [$columnheading, $columnheading, $columnheading];
 
+    $cmid = $data->coursemodule;
+    $context = context_module::instance($cmid);
+
+    // Only templates offered to this course may be used, even when the form is bypassed.
+    if (!empty($data->templateid)) {
+        $applicable = \mod_board\local\template::get_applicable_templates($context);
+        if (!isset($applicable[$data->templateid])) {
+            debugging('Template ' . $data->templateid . ' is not available for this board, ignoring it.', DEBUG_DEVELOPER);
+            $data->templateid = 0;
+        }
+    }
+
     // Apply template if selected.
     if (!empty($data->templateid)) {
         $template = $DB->get_record('board_templates', ['id' => $data->templateid], '*', MUST_EXIST);
@@ -143,8 +232,6 @@ function board_add_instance($data, $mform = null) {
     }
 
     // Save background image if set.
-    $cmid = $data->coursemodule;
-    $context = context_module::instance($cmid);
     if (!empty($data->background_image)) {
         file_save_draft_area_files(
             $data->background_image,
@@ -236,6 +323,9 @@ function board_delete_instance($id) {
 
     // Remove columns.
     $DB->delete_records('board_columns', ['boardid' => $board->id]);
+
+    // Remove history.
+    $DB->delete_records('board_history', ['boardid' => $board->id]);
 
     $DB->delete_records('board', ['id' => $board->id]);
 
