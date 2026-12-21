@@ -6,7 +6,7 @@ Encourage lively discussions and idea-sharing with Board, a post-it board activi
 
 This is an anonymous collaborative activity, where students can add their contributions of text, images, files, URLs, and videos, as a collection of visual notes. Notes can be commented on and optionally rated.
 
-Teachers manage boards, with optional templates, export contributions to CSV, and track participation through the board history.
+Teachers manage boards, with optional templates, and can export contributions to CSV.
 
 ## Who is it for?
 
@@ -76,7 +76,7 @@ Further installation instructions can be found on the "[Installing plugins](http
 Board stores the following personal data within your Moodle database. No data is sent to any external service.
 
 - **Posts** (`board_notes`): user ID, column, heading, content, attachment info, URL, and creation timestamp.
-- **Board history** (`board_history`): user ID, board ID, action type, content snapshot, and timestamp. Used for audit and export.
+- **Board history** (`board_history`): user ID, board ID, action type, content snapshot, and timestamp. Short-lived records used to refresh open boards; deleted automatically after about one minute.
 - **Ratings** (`board_note_ratings`): user ID, rated note ID, and timestamp.
 - **Comments** (`board_comments`): user ID, note ID, comment text, and timestamp.
 

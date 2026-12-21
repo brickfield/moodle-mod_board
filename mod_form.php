@@ -54,6 +54,7 @@ class mod_board_mod_form extends moodleform_mod {
             if ($templates) {
                 $templates = ['' => get_string('choosedots')] + $templates;
                 $mform->addElement('select', 'templateid', get_string('template', 'mod_board'), $templates);
+                $mform->setType('templateid', PARAM_INT);
             }
         }
 
@@ -185,6 +186,11 @@ class mod_board_mod_form extends moodleform_mod {
      */
     public function validation($data, $files) {
         $errors = parent::validation($data, $files);
+
+        $colour = trim($data['background_color'] ?? '');
+        if ($colour !== '' && !board::get_background_colour($colour)) {
+            $errors['background_color'] = get_string('invalid_background_color', 'mod_board');
+        }
 
         if (get_config('mod_board', 'embed_allowed')) {
             if (($data['embed'] == 1) && ($data['singleusermode'] != board::SINGLEUSER_DISABLED)) {

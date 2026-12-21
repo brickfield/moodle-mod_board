@@ -216,8 +216,8 @@ class note_edit extends \moodleform {
             }
             if (trim($data['linkurl']) === '') {
                 $errors['linkurl'] = get_string('required');
-            } else if (clean_param($data['linkurl'], PARAM_URL) !== $data['linkurl']) {
-                $errors['linkurl'] = get_string('invalidurl', 'core_error');
+            } else if (!note::is_safe_link_url($data['linkurl'])) {
+                $errors['linkurl'] = get_string('invalidlinkurl', 'mod_board');
             }
         } else if ($data['mediatype'] == board::MEDIATYPE_IMAGE) {
             if (trim($data['imagetitle']) === '') {
@@ -236,8 +236,8 @@ class note_edit extends \moodleform {
             }
             if (trim($data['youtubeurl']) === '') {
                 $errors['youtubeurl'] = get_string('required');
-            } else if (clean_param($data['youtubeurl'], PARAM_URL) !== $data['youtubeurl']) {
-                $errors['youtubeurl'] = get_string('invalidurl', 'core_error');
+            } else if (!note::is_safe_link_url($data['youtubeurl'])) {
+                $errors['youtubeurl'] = get_string('invalidlinkurl', 'mod_board');
             } else if (!note::is_youtube_url($data['youtubeurl'])) {
                 $errors['youtubeurl'] = get_string('invalidurl', 'core_error');
             }

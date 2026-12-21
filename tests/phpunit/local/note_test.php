@@ -114,7 +114,7 @@ final class note_test extends \advanced_testcase {
             null,
             '',
             'NC 4',
-            ['type' => board::MEDIATYPE_URL, 'info' => 'Some info', 'url' => 'https::/www.example.com/'],
+            ['type' => board::MEDIATYPE_URL, 'info' => 'Some info', 'url' => 'https://www.example.com/'],
             $user2->id
         );
         $this->assertNotEmpty($note4->historyid);
@@ -126,7 +126,7 @@ final class note_test extends \advanced_testcase {
         $this->assertSame(null, $note4->heading);
         $this->assertSame('3', $note4->type);
         $this->assertSame('Some info', $note4->info);
-        $this->assertSame('https::/www.example.com/', $note4->url);
+        $this->assertSame('https://www.example.com/', $note4->url);
         $this->assertTimeCurrent($note4->timecreated);
         $this->assertSame('1', $note4->sortorder);
         $this->assertSame('0', $note4->deleted);
@@ -752,6 +752,22 @@ final class note_test extends \advanced_testcase {
         $this->assertSame('https://example.com/1', $note1->url);
         $this->assertSame(null, $note1->filename);
 
+        $note1 = note::update_attachment(
+            $note1->id,
+            ['type' => board::MEDIATYPE_URL, 'info' => 'Bad', 'url' => 'javascript:1/alert(1)'],
+            $context
+        );
+        $this->assertSame('0', $note1->type);
+        $this->assertSame(null, $note1->info);
+        $this->assertSame(null, $note1->url);
+
+        $note1 = note::update_attachment(
+            $note1->id,
+            ['type' => board::MEDIATYPE_URL, 'info' => '', 'url' => 'https://example.com/1'],
+            $context
+        );
+        $this->assertSame('3', $note1->type);
+
         $draftfile = $fs->create_file_from_string([
             'contextid' => $usercontext->id,
             'component' => 'user',
@@ -1052,6 +1068,22 @@ final class note_test extends \advanced_testcase {
         $this->assertFalse(note::is_youtube_url('https://youtube.com/watch?x=1234567890A'));
     }
 
+    public function test_is_safe_link_url(): void {
+        $this->assertTrue(note::is_safe_link_url('https://example.com/1'));
+        $this->assertTrue(note::is_safe_link_url('http://example.com/a?b=c#d'));
+        $this->assertTrue(note::is_safe_link_url('HTTPS://example.com/'));
+        $this->assertFalse(note::is_safe_link_url(null));
+        $this->assertFalse(note::is_safe_link_url(''));
+        $this->assertFalse(note::is_safe_link_url('www.example.com'));
+        $this->assertFalse(note::is_safe_link_url("javascript:1/eval(atob('YWxlcnQoMSk='))"));
+        $this->assertFalse(note::is_safe_link_url('JaVaScRiPt:1/alert(1)'));
+        $this->assertFalse(note::is_safe_link_url('javascript:alert(1)'));
+        $this->assertFalse(note::is_safe_link_url('data:1/x'));
+        $this->assertFalse(note::is_safe_link_url('vbscript:1/x'));
+        $this->assertFalse(note::is_safe_link_url('ftp://example.com/'));
+        $this->assertFalse(note::is_safe_link_url('https://example.com/<script>'));
+    }
+
     public function test_format_plain_text(): void {
         $this->assertSame(null, note::format_plain_text(null));
         $this->assertSame('', note::format_plain_text(''));
@@ -1223,6 +1255,14 @@ list
         $this->assertSame('https://example.com/1', $result->url);
         $this->assertSame(null, $result->filename);
         $this->assertSame(null, $result->rating);
+
+        // Unsafe URLs stored before validation was tightened are not displayed.
+        $DB->set_field('board_notes', 'url', 'javascript:1/alert(1)', ['id' => $note->id]);
+        $note = board::get_note($note->id, MUST_EXIST);
+        $result = note::format_for_display($note, $column1, $board, $context);
+        $this->assertSame('0', $result->type);
+        $this->assertSame(null, $result->info);
+        $this->assertSame(null, $result->url);
 
         $draftfile = $fs->create_file_from_string([
             'contextid' => $usercontext->id,

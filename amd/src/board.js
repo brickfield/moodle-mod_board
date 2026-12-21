@@ -481,6 +481,26 @@ export default function(settings) {
     };
 
     /**
+     * Return the URL only if it uses http or https, otherwise '#'.
+     *
+     * Client-side counterpart of note::is_safe_link_url().
+     *
+     * @param {string} url
+     * @returns {string}
+     */
+    const getSafeLinkUrl = (url) => {
+        try {
+            const parsed = new URL(url, window.location.href);
+            if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+                return parsed.href;
+            }
+        } catch (e) {
+            // Invalid URL, fall through.
+        }
+        return '#';
+    };
+
+    /**
      * Display the attachment preview for a note.
      *
      * @method previewAttachment
@@ -535,7 +555,7 @@ export default function(settings) {
                 break;
                 case ATTACHMENT_LINK: // Url
                     preview = document.createElement('a');
-                    preview.href = attachment.url;
+                    preview.href = getSafeLinkUrl(attachment.url);
                     preview.text = decodeText(attachment.info);
                     preview.classList.add('mod_board_preview_element');
                     if (enableblanktarget) {

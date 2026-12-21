@@ -103,6 +103,32 @@ final class column_test extends \advanced_testcase {
         $this->assertSame('4', $column4->sortorder);
     }
 
+    public function test_require_unlocked(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course([]);
+
+        /** @var \mod_board_generator $generator */
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_board');
+
+        $board = $this->getDataGenerator()->create_module('board', [
+            'course' => $course->id,
+        ]);
+        $column = $generator->create_column(['boardid' => $board->id, 'name' => 'Col X']);
+
+        // Unlocked columns pass without an exception.
+        column::require_unlocked($column);
+
+        column::lock($column->id, true);
+        $column = $DB->get_record('board_columns', ['id' => $column->id], '*', MUST_EXIST);
+        try {
+            column::require_unlocked($column);
+            $this->fail('Exception expected');
+        } catch (\moodle_exception $ex) {
+            $this->assertSame('board_column_locked', $ex->errorcode);
+        }
+    }
+
     public function test_delete(): void {
         global $DB;
         $this->resetAfterTest();

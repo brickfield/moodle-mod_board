@@ -75,5 +75,23 @@ final class move_column_test extends \advanced_testcase {
                 $ex->getMessage()
             );
         }
+
+        // A user with the capabilities from a site-level role, but no access to the course.
+        $outsider = $this->getDataGenerator()->create_user();
+        $roleid = $this->getDataGenerator()->create_role();
+        $systemcontext = \context_system::instance();
+        assign_capability('mod/board:view', CAP_ALLOW, $roleid, $systemcontext->id);
+        assign_capability('mod/board:manageboard', CAP_ALLOW, $roleid, $systemcontext->id);
+        role_assign($roleid, $outsider->id, $systemcontext->id);
+        $this->setUser($outsider);
+
+        $before = $DB->get_records_menu('board_columns', ['boardid' => $board1->id], 'id ASC', 'id, sortorder');
+        try {
+            move_column::execute($column4->id, 4);
+            $this->fail('Exception expected');
+        } catch (\core\exception\moodle_exception $ex) {
+            $this->assertInstanceOf(\core\exception\require_login_exception::class, $ex);
+        }
+        $this->assertSame($before, $DB->get_records_menu('board_columns', ['boardid' => $board1->id], 'id ASC', 'id, sortorder'));
     }
 }

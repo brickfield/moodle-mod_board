@@ -83,10 +83,14 @@ final class move_note extends external_api {
         self::validate_context($context);
         require_capability('mod/board:view', $context);
 
-        if (
-            $USER->id != $note->userid && !board::board_users_can_edit($board)
-            && !has_any_capability(board::MANAGENOTES_CAPABILITIES, $context)
-        ) {
+        if (!board::can_view_note($note)) {
+            throw new \core\exception\required_capability_exception($context, 'mod/board:view', 'nopermissions', '');
+        }
+
+        // Managers can move any note; other users only their own, and only when the board allows it.
+        $ismanager = has_any_capability(board::MANAGENOTES_CAPABILITIES, $context);
+        $isowner = $USER->id == $note->userid;
+        if (!$ismanager && !($isowner && board::board_users_can_edit($board))) {
             throw new \core\exception\required_capability_exception($context, 'mod/board:managenotes', 'nopermissions', '');
         }
 
@@ -100,6 +104,11 @@ final class move_note extends external_api {
 
         if ($board->singleusermode != board::SINGLEUSER_DISABLED && !board::can_post($board, (int)$note->ownerid)) {
             throw new \core\exception\required_capability_exception($context, 'mod/board:post', 'nopermissions', '');
+        }
+
+        // Fail quietly so the UI reverts the drag if the column was locked mid-move.
+        if ($column->locked || $newcolumn->locked) {
+            return ['status' => false, 'historyid' => 0];
         }
 
         $historyid = note::move($id, $columnid, $sortorder);

@@ -668,8 +668,13 @@ class provider implements
                 ['boardid' => $board->id]
             );
 
+            $DB->delete_records('board_history', [
+                'boardid' => $board->id,
+                'userid' => $userid,
+            ]);
+
             if (empty($columnids)) {
-                return;
+                continue;
             }
 
             [$columnsinsql, $columnsinparams] = $DB->get_in_or_equal($columnids, SQL_PARAMS_NAMED);
@@ -681,11 +686,20 @@ class provider implements
             );
 
             if (empty($noteids)) {
-                return;
+                continue;
             }
 
             [$notesinsql, $notesinparams] = $DB->get_in_or_equal($noteids, SQL_PARAMS_NAMED);
             $notesparams = array_merge(['userid' => $userid], $notesinparams);
+
+            // Delete files, ratings and comments attached to this user's own notes, before the notes are removed.
+            $usernoteids = $DB->get_fieldset_select(
+                'board_notes',
+                'id',
+                "userid = :userid AND id {$notesinsql}",
+                $notesparams
+            );
+            self::delete_note_attachments($context, $usernoteids);
 
             // Delete all board notes.
             $DB->delete_records_select(
@@ -707,16 +721,6 @@ class provider implements
                 "userid = :userid AND noteid {$notesinsql}",
                 $notesparams
             );
-
-            $DB->delete_records('board_history', [
-                'boardid' => $board->id,
-                'userid' => $userid,
-            ]);
-
-            // Delete all image and general attachment files from the notes.
-            $fs = get_file_storage();
-            $fs->delete_area_files_select($context->id, 'mod_board', 'images', $notesinsql, $notesinparams);
-            $fs->delete_area_files_select($context->id, 'mod_board', 'files', $notesinsql, $notesinparams);
         }
     }
 
@@ -739,6 +743,7 @@ class provider implements
 
         [$userinsql, $userinparams] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED);
         $params = array_merge(['boardid' => $board->id], $userinparams);
+        $DB->delete_records_select('board_history', "boardid = :boardid AND userid {$userinsql}", $params);
 
         $columnids = $DB->get_fieldset_select(
             'board_columns',
@@ -763,9 +768,18 @@ class provider implements
             return;
         }
 
-        $notesparams = array_merge(['boardid' => $board->id], $userinparams);
         [$notesinsql, $notesinparams] = $DB->get_in_or_equal($noteids, SQL_PARAMS_NAMED);
         $notesparams = array_merge($userinparams, $notesinparams);
+
+        // Delete files, ratings and comments attached to these users' own notes, before the notes are removed.
+        $usernoteids = $DB->get_fieldset_select(
+            'board_notes',
+            'id',
+            "userid {$userinsql} AND id {$notesinsql}",
+            $notesparams
+        );
+        self::delete_note_attachments($context, $usernoteids);
+
         $DB->delete_records_select(
             'board_notes',
             "userid {$userinsql} AND id {$notesinsql}",
@@ -781,11 +795,27 @@ class provider implements
             "userid {$userinsql} AND noteid {$notesinsql}",
             $notesparams
         );
-        $DB->delete_records_select('board_history', "boardid = :boardid AND userid {$userinsql}", $params);
+    }
 
-        // Delete all image and general attachment files from the posts.
+    /**
+     * Delete the files, ratings and comments attached to the given notes, whoever wrote them.
+     *
+     * @param \context $context The board module context.
+     * @param int[] $noteids The ids of the notes being deleted.
+     */
+    protected static function delete_note_attachments(\context $context, array $noteids): void {
+        global $DB;
+
+        if (empty($noteids)) {
+            return;
+        }
+
+        [$insql, $inparams] = $DB->get_in_or_equal($noteids, SQL_PARAMS_NAMED);
+        $DB->delete_records_select('board_note_ratings', "noteid {$insql}", $inparams);
+        $DB->delete_records_select('board_comments', "noteid {$insql}", $inparams);
+
         $fs = get_file_storage();
-        $fs->delete_area_files_select($context->id, 'mod_board', 'images', $notesinsql, $notesinparams);
-        $fs->delete_area_files_select($context->id, 'mod_board', 'files', $notesinsql, $notesinparams);
+        $fs->delete_area_files_select($context->id, 'mod_board', 'images', $insql, $inparams);
+        $fs->delete_area_files_select($context->id, 'mod_board', 'files', $insql, $inparams);
     }
 }

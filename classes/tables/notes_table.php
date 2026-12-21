@@ -181,4 +181,13 @@ final class notes_table extends table_sql {
     public function display(): void {
         $this->out(10, true);
     }
+
+    #[\Override]
+    public function finish_output($closeexportclassdoc = true) {
+        // Core only writes the headers with the first row, so write them here for an empty download.
+        if ($this->is_downloading() && !$this->started_output) {
+            $this->start_output();
+        }
+        parent::finish_output($closeexportclassdoc);
+    }
 }

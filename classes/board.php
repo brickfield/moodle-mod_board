@@ -369,6 +369,20 @@ class board {
     }
 
     /**
+     * Get a board background colour as a CSS hex colour, if it is valid.
+     *
+     * @param string|null $colour The stored or submitted colour, with or without a leading '#'.
+     * @return string|null The colour as '#' followed by 3, 4, 6 or 8 hex digits, or null if it is not valid.
+     */
+    public static function get_background_colour(?string $colour): ?string {
+        $colour = ltrim(trim((string)$colour), '#');
+        if (!preg_match('/^([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i', $colour)) {
+            return null;
+        }
+        return '#' . $colour;
+    }
+
+    /**
      * Check if there are any notes on this board.
      *
      * @param int $boardid
@@ -432,6 +446,37 @@ class board {
         }
 
         return groups_is_member($groupid);
+    }
+
+    /**
+     * Work out which group and owner an export may be filtered by, using the requested 'group' parameter.
+     *
+     * Users restricted to their own groups get one of those groups, never all groups,
+     * and may only filter by an owner from that group.
+     *
+     * @param stdClass $board
+     * @param int $ownerid The requested owner id, or 0 for all owners.
+     * @return int[] The group id (0 for all groups) and owner id to filter by.
+     * @throws \core\exception\moodle_exception If the user may not export the requested data.
+     */
+    public static function resolve_export_filters(stdClass $board, int $ownerid): array {
+        $cm = self::coursemodule_for_board($board);
+        $groupmode = groups_get_activity_groupmode($cm);
+        if ($groupmode == NOGROUPS) {
+            return [0, $ownerid];
+        }
+
+        $groupid = (int)groups_get_activity_group($cm, true);
+
+        $context = self::context_for_board($board);
+        if ($groupmode == SEPARATEGROUPS && !self::can_access_all_groups($context)) {
+            // A user in no group gets 0 back, which the export tables read as all groups.
+            if (!$groupid || ($ownerid && !groups_is_member($groupid, $ownerid))) {
+                throw new \core\exception\moodle_exception('nopermissions', 'error', '', get_string('export', 'mod_board'));
+            }
+        }
+
+        return [$groupid, $ownerid];
     }
 
     /**

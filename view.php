@@ -134,8 +134,7 @@ if (
 }
 
 $extrabackground = '';
-if (!empty($board->background_color)) {
-    $color = '#' . str_replace('#', '', $board->background_color);
+if ($color = board::get_background_colour($board->background_color)) {
     $extrabackground = "background-color: {$color};";
 }
 
@@ -170,7 +169,7 @@ if (!$ownerid && $board->singleusermode != board::SINGLEUSER_DISABLED) {
         -moz-background-size: cover; -o-background-size: cover; background-size: cover;";
     }
     echo '<div class="mod_board_wrapper">';
-    echo '<div class="mod_board flex-fill" style="' . $extrabackground . '"></div>';
+    echo html_writer::div('', 'mod_board flex-fill', ['style' => $extrabackground]);
     if (has_capability('mod/board:manageboard', $context)) {
         $img = html_writer::img(
             $OUTPUT->image_url('brickfield-logo-poweredby', 'mod_board'),

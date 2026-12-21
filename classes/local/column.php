@@ -166,6 +166,20 @@ final class column {
     }
 
     /**
+     * Throw an exception if the column is locked.
+     *
+     * Locks apply to all users, including managers, matching the board UI.
+     *
+     * @param stdClass $column
+     * @throws \moodle_exception
+     */
+    public static function require_unlocked(stdClass $column): void {
+        if (!empty($column->locked)) {
+            throw new \moodle_exception('board_column_locked', 'mod_board');
+        }
+    }
+
+    /**
      * Locks or unlock a columns
      *
      * @param int $id
@@ -175,12 +189,18 @@ final class column {
     public static function lock(int $id, bool $locked): int {
         global $DB, $USER;
 
-        $boardid = $DB->get_field('board_columns', 'boardid', ['id' => $id]);
+        $column = board::get_column($id, MUST_EXIST);
+        $board = board::get_board($column->boardid, MUST_EXIST);
+        $context = board::context_for_board($board);
 
         $DB->set_field('board_columns', 'locked', $locked, ['id' => $id]);
-        $historyid = $DB->insert_record('board_history', ['boardid' => $boardid, 'action' => 'lock_column',
+        $historyid = $DB->insert_record('board_history', ['boardid' => $board->id, 'action' => 'lock_column',
             'content' => json_encode(['id' => $id, 'locked' => $locked]),
             'userid' => $USER->id, 'timecreated' => time()]);
+
+        $column->locked = (int)$locked;
+        $event = \mod_board\event\lock_column::create_from_column($column, $board, $context, $locked);
+        $event->trigger();
 
         return $historyid;
     }
@@ -213,6 +233,13 @@ final class column {
             'content' => json_encode(['sortorder' => $neworder]),
             'userid' => $USER->id, 'timecreated' => time(),
         ]);
+
+        // Log the position the column actually ended up in, as the requested one may be out of range.
+        $board = board::get_board($column->boardid, MUST_EXIST);
+        $context = board::context_for_board($board);
+        $column->sortorder = array_search($column->id, $neworder) + 1;
+        $event = \mod_board\event\move_column::create_from_column($column, $board, $context);
+        $event->trigger();
 
         return $historyid;
     }
